@@ -2,9 +2,15 @@
 
 ![godot-csound-distrho-example](./images/godot_csound_distrho_example.png)
 
+[![builds](https://github.com/nonameentername/godot-csound-distrho-example/actions/workflows/builds.yml/badge.svg)](https://github.com/nonameentername/godot-csound-distrho-example/actions/workflows/builds.yml)
+
 A minimal Godot project using [godot-csound-distrho](https://github.com/nonameentername/godot-csound-distrho) to build a self-contained LV2 and VST3 Csound synthesizer audio plugin with a Godot Web UI.
 
 Currently works with **Godot 4.8 stable**.
+
+## Download
+
+Pre-built LV2 and VST3 plugins for Linux, Windows, and macOS are available on the [Releases](https://github.com/nonameentername/godot-csound-distrho-example/releases/latest) page.
 
 ## Setup
 
