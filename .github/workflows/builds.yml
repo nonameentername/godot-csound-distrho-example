@@ -1,0 +1,127 @@
+name: builds
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.ref }}
+
+jobs:
+  linux-build:
+    name: Linux/Ubuntu build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0 libwebkit2gtk-4.1-0
+
+      - name: Setup Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Install addon dependencies
+        run: godot --headless -s package.gd install
+
+      - name: Godot import
+        continue-on-error: true
+        run: godot --headless --import
+
+      - name: Export LV2 (Release)
+        run: |
+          mkdir -p build/export/linux/godot-csound-distrho-example.lv2
+          godot --headless --export-release "Linux LV2" build/export/linux/godot-csound-distrho-example.lv2/index.html
+
+      - name: Export VST3 (Release)
+        run: |
+          mkdir -p build/export/linux/godot-csound-distrho-example.vst3
+          godot --headless --export-release "Linux VST3" build/export/linux/godot-csound-distrho-example.vst3/index.html
+
+      - name: Install pluginval
+        run: |
+          curl -sSL https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Linux.zip -o pluginval.zip
+          unzip -o pluginval.zip
+          rm -f pluginval.zip
+
+      - name: Verify LV2
+        run: ./pluginval --strictness-level 5 --skip-gui-tests build/export/linux/godot-csound-distrho-example.lv2
+
+      - name: Verify VST3
+        run: ./pluginval --strictness-level 5 --skip-gui-tests build/export/linux/godot-csound-distrho-example.vst3
+
+      - name: Package Linux artifacts
+        run: tar -czf linux-artifacts.tar.gz -C build/export/linux .
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: linux-artifacts.tar.gz
+
+  publish_artifacts:
+    if: false
+    name: Publish Artifacts
+    runs-on: ubuntu-latest
+    needs: [linux-build]
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-artifacts
+          path: artifacts/download-linux
+
+      - name: Extract Linux artifacts
+        run: |
+          mkdir -p artifacts/linux
+          tar -xzf artifacts/download-linux/linux-artifacts.tar.gz -C artifacts/linux
+
+      - name: Update minor version
+        id: tag
+        uses: anothrNick/github-tag-action@1.36.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WITH_V: true
+          DRY_RUN: true
+          RELEASE_BRANCHES: none
+
+      - name: Package Linux LV2
+        working-directory: artifacts/linux
+        run: zip -ry godot-csound-distrho-example_linux_lv2_${{ steps.tag.outputs.new_tag }}.zip godot-csound-distrho-example.lv2
+
+      - name: Package Linux VST3
+        working-directory: artifacts/linux
+        run: zip -ry godot-csound-distrho-example_linux_vst3_${{ steps.tag.outputs.new_tag }}.zip godot-csound-distrho-example.vst3
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          token: ${{ github.token }}
+          tag_name: ${{ steps.tag.outputs.new_tag }}
+          generate_release_notes: true
+          make_latest: true
+          preserve_order: true
+          files: |
+            artifacts/linux/godot-csound-distrho-example_linux_lv2_${{ steps.tag.outputs.new_tag }}.zip
+            artifacts/linux/godot-csound-distrho-example_linux_vst3_${{ steps.tag.outputs.new_tag }}.zip
