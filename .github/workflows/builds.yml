@@ -75,11 +75,68 @@ jobs:
           name: linux-artifacts
           path: linux-artifacts.tar.gz
 
+  windows-build:
+    name: Windows build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Install addon dependencies
+        run: godot --headless -s package.gd install
+
+      - name: Godot import
+        continue-on-error: true
+        run: godot --headless --import
+
+      - name: Export LV2 (Release)
+        run: |
+          mkdir -p build/export/windows/godot-csound-distrho-example.lv2
+          godot --headless --export-release "Windows LV2" build/export/windows/godot-csound-distrho-example.lv2/index.html
+
+      - name: Export VST3 (Release)
+        run: |
+          mkdir -p build/export/windows/godot-csound-distrho-example.vst3
+          godot --headless --export-release "Windows VST3" build/export/windows/godot-csound-distrho-example.vst3/index.html
+
+      - name: Install pluginval
+        run: |
+          curl -sSL https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_Windows.zip -o pluginval.zip
+          powershell -Command "Expand-Archive -Force pluginval.zip ."
+          rm -f pluginval.zip
+
+      - name: Verify LV2
+        run: ./pluginval.exe --strictness-level 5 --skip-gui-tests build/export/windows/godot-csound-distrho-example.lv2
+
+      - name: Verify VST3
+        run: ./pluginval.exe --strictness-level 5 --skip-gui-tests build/export/windows/godot-csound-distrho-example.vst3
+
+      - name: Package Windows artifacts
+        run: tar -czf windows-artifacts.tar.gz -C build/export/windows .
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: windows-artifacts.tar.gz
+
   publish_artifacts:
     if: false
     name: Publish Artifacts
     runs-on: ubuntu-latest
-    needs: [linux-build]
+    needs: [linux-build, windows-build]
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
@@ -92,10 +149,21 @@ jobs:
           name: linux-artifacts
           path: artifacts/download-linux
 
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-artifacts
+          path: artifacts/download-windows
+
       - name: Extract Linux artifacts
         run: |
           mkdir -p artifacts/linux
           tar -xzf artifacts/download-linux/linux-artifacts.tar.gz -C artifacts/linux
+
+      - name: Extract Windows artifacts
+        run: |
+          mkdir -p artifacts/windows
+          tar -xzf artifacts/download-windows/windows-artifacts.tar.gz -C artifacts/windows
 
       - name: Update minor version
         id: tag
@@ -114,6 +182,14 @@ jobs:
         working-directory: artifacts/linux
         run: zip -ry godot-csound-distrho-example_linux_vst3_${{ steps.tag.outputs.new_tag }}.zip godot-csound-distrho-example.vst3
 
+      - name: Package Windows LV2
+        working-directory: artifacts/windows
+        run: zip -ry godot-csound-distrho-example_windows_lv2_${{ steps.tag.outputs.new_tag }}.zip godot-csound-distrho-example.lv2
+
+      - name: Package Windows VST3
+        working-directory: artifacts/windows
+        run: zip -ry godot-csound-distrho-example_windows_vst3_${{ steps.tag.outputs.new_tag }}.zip godot-csound-distrho-example.vst3
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -125,3 +201,5 @@ jobs:
           files: |
             artifacts/linux/godot-csound-distrho-example_linux_lv2_${{ steps.tag.outputs.new_tag }}.zip
             artifacts/linux/godot-csound-distrho-example_linux_vst3_${{ steps.tag.outputs.new_tag }}.zip
+            artifacts/windows/godot-csound-distrho-example_windows_lv2_${{ steps.tag.outputs.new_tag }}.zip
+            artifacts/windows/godot-csound-distrho-example_windows_vst3_${{ steps.tag.outputs.new_tag }}.zip
