@@ -90,22 +90,34 @@ func download_plugin(plugin, download_url):
 	var http = make_request(url, [], HTTPClient.METHOD_GET)
 
 	var cb = func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray):
-		var file = FileAccess.open("user://%s.zip" % [plugin.repository_name], FileAccess.WRITE)
+		var zip_res_path = "user://%s.zip" % [plugin.repository_name]
+		var file = FileAccess.open(zip_res_path, FileAccess.WRITE)
 		file.store_buffer(body)
 		file.close()
 
-		var reader = ZIPReader.new()
-		var err = reader.open("user://%s.zip" % [plugin.repository_name])
+		var extracted = false
+		if OS.get_name().to_lower() != "windows":
+			var output = []
+			var zip_abs_path = ProjectSettings.globalize_path(zip_res_path)
+			if OS.execute("unzip", ["-qo", zip_abs_path, "-d", "."], output, true) == 0:
+				extracted = true
 
-		var dir_access = DirAccess.open('.')
+		if not extracted:
+			var reader = ZIPReader.new()
+			var err = reader.open(zip_res_path)
 
-		for filepath in reader.get_files():
-			print (filepath)
-			dir_access.make_dir_recursive(filepath.get_base_dir())
-			var file_access: FileAccess = FileAccess.open(filepath, FileAccess.WRITE)
-			var file_contents = reader.read_file(filepath)
-			if file_contents:
-				file_access.store_buffer(file_contents)
+			var dir_access = DirAccess.open('.')
+
+			for filepath in reader.get_files():
+				if filepath.ends_with("/"):
+					dir_access.make_dir_recursive(filepath)
+					continue
+				print (filepath)
+				dir_access.make_dir_recursive(filepath.get_base_dir())
+				var file_access: FileAccess = FileAccess.open(filepath, FileAccess.WRITE)
+				var file_contents = reader.read_file(filepath)
+				if file_contents:
+					file_access.store_buffer(file_contents)
 
 		http.queue_free()
 
