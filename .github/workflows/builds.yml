@@ -132,11 +132,65 @@ jobs:
           name: windows-artifacts
           path: windows-artifacts.tar.gz
 
+  macos-build:
+    name: MacOS build
+    runs-on: macos-latest
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Godot
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: 4.8.0
+          use-dotnet: false
+          include-templates: true
+
+      - name: Install addon dependencies
+        run: godot --headless -s package.gd install
+
+      - name: Godot import
+        continue-on-error: true
+        run: godot --headless --import
+
+      - name: Export LV2 (Release)
+        run: |
+          mkdir -p build/export/macos/godot-csound-distrho-example.lv2
+          godot --headless --export-release "macOS LV2" build/export/macos/godot-csound-distrho-example.lv2/index.html
+
+      - name: Export VST3 (Release)
+        run: |
+          mkdir -p build/export/macos/godot-csound-distrho-example.vst3
+          godot --headless --export-release "macOS VST3" build/export/macos/godot-csound-distrho-example.vst3/index.html
+
+      - name: Install pluginval
+        run: |
+          curl -sSL https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip -o pluginval.zip
+          unzip -o pluginval.zip
+          rm -f pluginval.zip
+
+      - name: Verify LV2
+        run: ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --skip-gui-tests build/export/macos/godot-csound-distrho-example.lv2
+
+      - name: Verify VST3
+        run: ./pluginval.app/Contents/MacOS/pluginval --strictness-level 5 --skip-gui-tests build/export/macos/godot-csound-distrho-example.vst3
+
+      - name: Package MacOS artifacts
+        run: tar -czf macos-artifacts.tar.gz -C build/export/macos .
+
+      - name: Upload MacOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: macos-artifacts.tar.gz
+
   publish_artifacts:
     if: false
     name: Publish Artifacts
     runs-on: ubuntu-latest
-    needs: [linux-build, windows-build]
+    needs: [linux-build, windows-build, macos-build]
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
@@ -155,6 +209,12 @@ jobs:
           name: windows-artifacts
           path: artifacts/download-windows
 
+      - name: Download MacOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-artifacts
+          path: artifacts/download-macos
+
       - name: Extract Linux artifacts
         run: |
           mkdir -p artifacts/linux
@@ -164,6 +224,11 @@ jobs:
         run: |
           mkdir -p artifacts/windows
           tar -xzf artifacts/download-windows/windows-artifacts.tar.gz -C artifacts/windows
+
+      - name: Extract MacOS artifacts
+        run: |
+          mkdir -p artifacts/macos
+          tar -xzf artifacts/download-macos/macos-artifacts.tar.gz -C artifacts/macos
 
       - name: Update minor version
         id: tag
@@ -190,6 +255,14 @@ jobs:
         working-directory: artifacts/windows
         run: zip -ry godot-csound-distrho-example_windows_vst3_${{ steps.tag.outputs.new_tag }}.zip godot-csound-distrho-example.vst3
 
+      - name: Package MacOS LV2
+        working-directory: artifacts/macos
+        run: zip -ry godot-csound-distrho-example_macos_lv2_${{ steps.tag.outputs.new_tag }}.zip godot-csound-distrho-example.lv2
+
+      - name: Package MacOS VST3
+        working-directory: artifacts/macos
+        run: zip -ry godot-csound-distrho-example_macos_vst3_${{ steps.tag.outputs.new_tag }}.zip godot-csound-distrho-example.vst3
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -203,3 +276,5 @@ jobs:
             artifacts/linux/godot-csound-distrho-example_linux_vst3_${{ steps.tag.outputs.new_tag }}.zip
             artifacts/windows/godot-csound-distrho-example_windows_lv2_${{ steps.tag.outputs.new_tag }}.zip
             artifacts/windows/godot-csound-distrho-example_windows_vst3_${{ steps.tag.outputs.new_tag }}.zip
+            artifacts/macos/godot-csound-distrho-example_macos_lv2_${{ steps.tag.outputs.new_tag }}.zip
+            artifacts/macos/godot-csound-distrho-example_macos_vst3_${{ steps.tag.outputs.new_tag }}.zip
